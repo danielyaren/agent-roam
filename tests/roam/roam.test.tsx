@@ -1,14 +1,12 @@
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
 import { memoryHistory } from "@solidjs/router";
-import { fireEvent, render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@solidjs/testing-library";
 import { createRoot, flush } from "solid-js";
 import { describe, expect, it } from "vitest";
-import { MemoryStorageAdapter } from "../../src/domain/storage.ts";
 import { createRoamSeed } from "../../src/roam/seeds.ts";
-import { createRoamState } from "../../src/roam/state.tsx";
+import { createRoamState, RoamProvider } from "../../src/roam/state.tsx";
 import { planGraphTraversal } from "../../src/roam/traversal.ts";
 import { createAppRouter } from "../../src/router.tsx";
-import { SlipboxProvider } from "../../src/state/slipbox.tsx";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -112,24 +110,18 @@ describe("Roam Research multi-graph agent mockup", () => {
     expectNoDiagnostics(artifact);
   });
 
-  it("navigates to /roam via the Roam Graph tab with zero Solid 2.0 diagnostics", async () => {
+  it("renders the Roam workspace at / with zero Solid 2.0 diagnostics", async () => {
     const { artifact } = await captureArtifact(() => {
       const history = memoryHistory("/");
       const Router = createAppRouter(history);
       render(() => (
-        <SlipboxProvider
-          initialWorkspace="engineering"
-          storage={new MemoryStorageAdapter()}
-        >
+        <RoamProvider>
           <Router />
-        </SlipboxProvider>
+        </RoamProvider>
       ));
       flush();
 
-      fireEvent.click(screen.getByRole("tab", { name: "Roam Graph" }));
-      flush();
-
-      expect(history.get()).toBe("/roam");
+      expect(history.get()).toBe("/");
       expect(screen.getByTestId("roam-view")).toBeInTheDocument();
       expect(screen.getByTestId("roam-graph-canvas")).toBeInTheDocument();
       expect(

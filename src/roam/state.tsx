@@ -42,6 +42,12 @@ export interface RoamState {
   blocks: Readonly<Record<string, RoamBlock>>;
   agents: Readonly<Record<string, RoamAgentRun>>;
 
+  theme: () => "dark" | "light";
+  toggleTheme: () => void;
+  searchQuery: () => string;
+  setSearchQuery: (query: string) => void;
+  searchPages: (query: string) => RoamPage[];
+
   activePageId: () => string;
   zoomedBlockUid: () => string | null;
   sidebarPageIds: () => readonly string[];
@@ -113,6 +119,8 @@ export function createRoamState(options: CreateRoamOptions = {}): RoamState {
   const [graphRev, setGraphRev] = createSignal(0);
   const [agentRev, setAgentRev] = createSignal(0);
   const [agentIds, setAgentIds] = createSignal<string[]>([]);
+  const [theme, setTheme] = createSignal<"dark" | "light">("dark");
+  const [searchQuery, setSearchQuery] = createSignal<string>("");
   const [activePageId, setActivePageId] = createSignal<string>("p-daily-dec19");
   const [zoomedBlockUid, setZoomedBlockUid] = createSignal<string | null>(null);
   const [sidebarPageIds, setSidebarPageIds] = createSignal<string[]>([]);
@@ -153,6 +161,32 @@ export function createRoamState(options: CreateRoamOptions = {}): RoamState {
       .map((id) => agents[id])
       .filter((a): a is RoamAgentRun => Boolean(a)),
   );
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  };
+
+  const searchPages = (query: string): RoamPage[] => {
+    graphRev();
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const allP = untrack(() => pages);
+    const allB = untrack(() => blocks);
+    const matchedIds = new Set<string>();
+    for (const p of Object.values(allP)) {
+      if (p.title.toLowerCase().includes(q) || p.graphId.toLowerCase().includes(q)) {
+        matchedIds.add(p.id);
+      }
+    }
+    for (const b of Object.values(allB)) {
+      if (b.text.toLowerCase().includes(q)) {
+        matchedIds.add(b.pageId);
+      }
+    }
+    return Array.from(matchedIds)
+      .map((id) => allP[id])
+      .filter((p): p is RoamPage => Boolean(p));
+  };
 
   const isGraphEnabled = (graphId: GraphId): boolean =>
     enabledGraphs().includes(graphId);
@@ -599,6 +633,11 @@ export function createRoamState(options: CreateRoamOptions = {}): RoamState {
     pages,
     blocks,
     agents,
+    theme,
+    toggleTheme,
+    searchQuery,
+    setSearchQuery,
+    searchPages,
     activePageId,
     zoomedBlockUid,
     sidebarPageIds,

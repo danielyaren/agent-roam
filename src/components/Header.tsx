@@ -1,39 +1,26 @@
-import { useLocation, useNavigate } from "@solidjs/router";
 import { createMemo, For, Show } from "solid-js";
-import { useSlipbox } from "../state/slipbox.tsx";
-
-const MAX_HEADER_RESULTS = 50;
+import { useRoam } from "../roam/state.tsx";
 
 export function Header() {
-  const slipbox = useSlipbox();
-  const location = useLocation();
-  const navigate = useNavigate();
+  const roam = useRoam();
 
-  const hasQuery = createMemo(() => slipbox.searchQuery().trim().length > 0);
+  const hasQuery = createMemo(() => roam.searchQuery().trim().length > 0);
   const matches = createMemo(() => {
-    const q = slipbox.searchQuery().trim();
-    return q.length > 0 ? slipbox.matchNodes(q) : [];
+    const q = roam.searchQuery().trim();
+    return q.length > 0 ? roam.searchPages(q) : [];
   });
-  const visibleMatches = createMemo(() =>
-    matches().slice(0, MAX_HEADER_RESULTS),
-  );
-  const isTruncated = createMemo(
-    () => matches().length > MAX_HEADER_RESULTS,
-  );
 
   const countLabel = createMemo(() => {
     const n = matches().length;
     if (n === 0) return "no matches";
-    if (n === 1) return "1 match";
-    return `${n} matches`;
+    if (n === 1) return "1 page";
+    return `${n} pages`;
   });
 
-  const handleJump = (uuid: string) => {
-    slipbox.jump(uuid);
-    slipbox.setSearchQuery("");
-    if (location.pathname !== "/") {
-      navigate("/");
-    }
+  const handleOpen = (pageId: string, inSidebar = false) => {
+    if (inSidebar) roam.pinToSidebar(pageId);
+    else roam.openPage(pageId);
+    roam.setSearchQuery("");
   };
 
   return (
@@ -41,143 +28,60 @@ export function Header() {
       <button
         type="button"
         class="logo-wrap"
-        title="Go to home"
+        title="Go to daily notes"
         onClick={() => {
-          slipbox.hoistNode(null);
-          if (location.pathname !== "/") navigate("/");
+          roam.zoomBlock(null);
+          roam.openPage("p-daily-dec19");
         }}
       >
         <span class="logo-dot" />
-        <div class="logo-title">Slipbox</div>
+        <div class="logo-title">Agent Roam</div>
       </button>
-
-      <div class="mode-tabs" role="tablist" aria-label="Outliner mode">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={location.pathname === "/" ? "true" : "false"}
-          class={["ws-btn", { "is-active": location.pathname === "/" }]}
-          onClick={() => navigate("/")}
-        >
-          Luhmann
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={location.pathname === "/roam" ? "true" : "false"}
-          class={["ws-btn", { "is-active": location.pathname === "/roam" }]}
-          onClick={() => navigate("/roam")}
-        >
-          Roam Graph
-        </button>
-      </div>
-
-      <Show when={location.pathname === "/"}>
-        <div class="workspace-switch" role="group" aria-label="Workspace selector">
-          <button
-            type="button"
-            class={[
-              "ws-btn",
-              { "is-active": slipbox.workspaceId() === "engineering" },
-            ]}
-            onClick={() => void slipbox.switchWorkspace("engineering")}
-          >
-            Engineering
-          </button>
-          <button
-            type="button"
-            class={[
-              "ws-btn",
-              { "is-active": slipbox.workspaceId() === "classic" },
-            ]}
-            onClick={() => void slipbox.switchWorkspace("classic")}
-          >
-            Archive 2k
-          </button>
-        </div>
-      </Show>
 
       <div class="search-wrap">
         <input
           class="search-input"
-          value={slipbox.searchQuery()}
-          onInput={(e) => slipbox.setSearchQuery(e.currentTarget.value)}
-          placeholder="search IDs, tasks, or notes…"
+          value={roam.searchQuery()}
+          onInput={(e) => roam.setSearchQuery(e.currentTarget.value)}
+          placeholder="search pages, blocks, or graphs…"
         />
         <Show when={hasQuery()}>
           <div class="search-dropdown">
             <div class="search-count">{countLabel()}</div>
-            <For each={visibleMatches()}>
-              {(uuid) => {
-                const n = () => slipbox.nodes[uuid];
-                return (
-                  <button
-                    type="button"
-                    class="index-row"
-                    onClick={() => handleJump(uuid)}
-                  >
-                    <span class="addr">{n()?.luhmannId ?? "draft"}</span>
-                    <span class="snippet">{n()?.title ?? ""}</span>
-                  </button>
-                );
-              }}
+            <For each={matches()}>
+              {(page) => (
+                <button
+                  type="button"
+                  class="index-row"
+                  onClick={(e) => handleOpen(page.id, e.shiftKey)}
+                >
+                  <span class="addr">{page.graphId}</span>
+                  <span class="snippet">{page.title}</span>
+                </button>
+              )}
             </For>
-            <Show when={isTruncated()}>
-              <div class="search-count">
-                {`showing first ${MAX_HEADER_RESULTS} of ${matches().length} — type more to narrow`}
-              </div>
-            </Show>
           </div>
         </Show>
       </div>
 
-      <div class="note-count">{`${slipbox.noteCount()} nodes on file`}</div>
+      <div class="note-count">
+        {`${roam.allPages().length} pages · ${roam.mountedRepos().length} repos`}
+      </div>
 
       <div class="header-buttons">
         <button
           type="button"
           class="icon-button"
           title={
-            slipbox.theme() === "dark"
+            roam.theme() === "dark"
               ? "Switch to light mode"
               : "Switch to dark mode"
           }
-          onClick={() => slipbox.toggleTheme()}
+          onClick={() => roam.toggleTheme()}
         >
-          {slipbox.theme() === "dark" ? "◑" : "◐"}
-        </button>
-        <button
-          type="button"
-          class="icon-button"
-          title="Collapse all"
-          onClick={() => slipbox.collapseAll()}
-        >
-          ⊟
-        </button>
-        <button
-          type="button"
-          class="icon-button"
-          title="Quick jump (g or Cmd+K)"
-          onClick={() => slipbox.openGoto()}
-        >
-          ⌘
+          {roam.theme() === "dark" ? "◑" : "◐"}
         </button>
       </div>
-
-      <button
-        type="button"
-        class={[
-          "avatar-button",
-          { "is-active": location.pathname === "/account" },
-        ]}
-        title="Account & workspace stats"
-        onClick={() => {
-          slipbox.openAccountCleanup();
-          navigate("/account");
-        }}
-      >
-        <span class="avatar-initials">YD</span>
-      </button>
     </header>
   );
 }

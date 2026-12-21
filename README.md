@@ -1,5 +1,7 @@
-# Slipbox
+# Agent Roam
+
+Multi-graph Roam-style outliner with live graph traversal agents and repository worktree bindings.
 
 ```
-src/domain/ (pure TS)  ←  src/state/slipbox.tsx (Solid 2.0 store/memos)  ←  src/components/ & src/router.tsx
+src/roam/ (types, traversal, seeds, Solid 2.0 store)  ←  src/components/ & src/router.tsx
 ```

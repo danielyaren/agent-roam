@@ -3,9 +3,7 @@ import {
   createRouter,
   type RouterHistory,
 } from "@solidjs/router";
-import { AccountPage } from "./components/AccountPage.tsx";
 import { AppLayout } from "./components/AppLayout.tsx";
-import { NotesView } from "./components/NotesView.tsx";
 import { RoamView } from "./components/roam/RoamView.tsx";
 
 export function createAppRouter(history?: RouterHistory) {
@@ -16,10 +14,8 @@ export function createAppRouter(history?: RouterHistory) {
         path: "/",
         component: AppLayout,
         children: [
-          { path: "/", component: NotesView },
-          { path: "/roam", component: RoamView },
-          { path: "/account", component: AccountPage },
-          { path: "*404", component: NotesView },
+          { path: "/", component: RoamView },
+          { path: "*404", component: RoamView },
         ],
       },
     ],
