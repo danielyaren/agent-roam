@@ -1,4 +1,13 @@
-export type GraphId = "core-api" | "web-client" | "infra-runbooks";
+import type {
+  AgentCliId,
+  AgentCliInfo,
+  MappedBlockInput,
+  MappedRepoGraph,
+} from "../../server/types.ts";
+
+export type { AgentCliId, AgentCliInfo, MappedBlockInput, MappedRepoGraph };
+
+export type GraphId = string;
 
 export type RepoAccess = "read-write" | "read-only";
 
@@ -73,4 +82,20 @@ export interface RoamAgentRun {
   hops: TraversalHop[];
   outputSummary?: string;
   spawnedBlockUids: string[];
+}
+
+export interface RepoMapRun {
+  graphId: GraphId;
+  repoName: string;
+  repoPath: string;
+  cli?: AgentCliId;
+  model?: string;
+  status: "running" | "completed" | "error" | "cancelled";
+  logs: string[];
+  startedAt: string;
+  finishedAt?: string;
+  summary?: string;
+  pagesCreated?: number;
+  blocksCreated?: number;
+  error?: string;
 }

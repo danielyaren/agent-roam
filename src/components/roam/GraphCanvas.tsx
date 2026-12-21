@@ -1,7 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
-import { ROAM_GRAPHS } from "../../roam/seeds.ts";
 import { useRoam } from "../../roam/state.tsx";
-import type { GraphId, RoamPage } from "../../roam/types.ts";
+import type { GraphId, RoamGraphMeta, RoamPage } from "../../roam/types.ts";
 
 interface NodePos {
   x: number;
@@ -9,24 +8,78 @@ interface NodePos {
   page: RoamPage;
 }
 
-const CLUSTER_CENTER: Record<GraphId, { x: number; y: number; r: number }> = {
-  "core-api": { x: 105, y: 82, r: 68 },
-  "web-client": { x: 282, y: 82, r: 58 },
-  "infra-runbooks": { x: 194, y: 204, r: 60 },
-};
+interface ClusterLayout {
+  graph: RoamGraphMeta;
+  x: number;
+  y: number;
+  r: number;
+}
 
-const GRAPH_COLOR: Record<GraphId, string> = {
-  "core-api": "#d96b59",
-  "web-client": "#5e9a6e",
-  "infra-runbooks": "#d49b38",
-};
+const VIEW_W = 385;
+const VIEW_H = 272;
+
+function computeClusterLayouts(
+  graphs: readonly RoamGraphMeta[],
+): Map<GraphId, ClusterLayout> {
+  const map = new Map<GraphId, ClusterLayout>();
+  const n = graphs.length;
+  if (n === 0) return map;
+
+  if (n === 1) {
+    const g = graphs[0]!;
+    map.set(g.id, { graph: g, x: VIEW_W / 2, y: VIEW_H / 2, r: 96 });
+    return map;
+  }
+
+  if (n === 2) {
+    map.set(graphs[0]!.id, { graph: graphs[0]!, x: 108, y: 136, r: 76 });
+    map.set(graphs[1]!.id, { graph: graphs[1]!, x: 277, y: 136, r: 76 });
+    return map;
+  }
+
+  if (n === 3) {
+    map.set(graphs[0]!.id, { graph: graphs[0]!, x: 105, y: 82, r: 66 });
+    map.set(graphs[1]!.id, { graph: graphs[1]!, x: 282, y: 82, r: 60 });
+    map.set(graphs[2]!.id, { graph: graphs[2]!, x: 194, y: 204, r: 60 });
+    return map;
+  }
+
+  // 4+ graphs: arrange cleanly around an ellipse inside the viewBox
+  const cx = VIEW_W / 2;
+  const cy = VIEW_H / 2 + 4;
+  const rx = 114;
+  const ry = 76;
+  const clusterR = Math.max(38, Math.min(58, 220 / n));
+
+  graphs.forEach((g, i) => {
+    const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
+    map.set(g.id, {
+      graph: g,
+      x: cx + Math.cos(angle) * rx,
+      y: cy + Math.sin(angle) * ry,
+      r: clusterR,
+    });
+  });
+
+  return map;
+}
 
 export function GraphCanvas() {
   const roam = useRoam();
 
+  const clusterLayouts = createMemo(() =>
+    computeClusterLayouts(roam.graphList()),
+  );
+
+  const clusterList = createMemo(() => Array.from(clusterLayouts().values()));
+
+  const graphColorOf = (graphId: GraphId): string =>
+    roam.graphs[graphId]?.color ?? "#7d9ec0";
+
   const positions = createMemo(() => {
+    const layouts = clusterLayouts();
     const byGraph = new Map<GraphId, RoamPage[]>();
-    for (const g of ROAM_GRAPHS) byGraph.set(g.id, []);
+    for (const gid of layouts.keys()) byGraph.set(gid, []);
     for (const p of roam.allPages()) {
       const list = byGraph.get(p.graphId);
       if (list) list.push(p);
@@ -34,9 +87,11 @@ export function GraphCanvas() {
 
     const map = new Map<string, NodePos>();
     for (const [graphId, list] of byGraph.entries()) {
-      const center = CLUSTER_CENTER[graphId];
+      const center = layouts.get(graphId);
+      if (!center) continue;
       const count = list.length;
-      const radius = count <= 1 ? 0 : Math.min(44, 24 + count * 5);
+      const maxOrbit = Math.max(18, center.r - 16);
+      const radius = count <= 1 ? 0 : Math.min(maxOrbit, 20 + count * 4);
       for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count - Math.PI / 2;
         map.set(list[i]!.id, {
@@ -74,35 +129,35 @@ export function GraphCanvas() {
       </div>
       <svg
         class="roam-svg"
-        viewBox="0 0 385 272"
+        viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
         role="img"
         aria-label="Multi-graph agent traversal map"
       >
         {/* Graph cluster halos */}
-        <For each={ROAM_GRAPHS}>
-          {(g) => {
-            const c = CLUSTER_CENTER[g.id];
-            const enabled = () => roam.isGraphEnabled(g.id);
+        <For each={clusterList()} keyed={false}>
+          {(cluster) => {
+            const g = () => cluster().graph;
+            const enabled = () => roam.isGraphEnabled(g().id);
             return (
               <g class={["graph-cluster", { "is-disabled": !enabled() }]}>
                 <circle
-                  cx={c.x}
-                  cy={c.y}
-                  r={c.r}
-                  fill={g.color}
+                  cx={cluster().x}
+                  cy={cluster().y}
+                  r={cluster().r}
+                  fill={g().color}
                   fill-opacity={enabled() ? "0.06" : "0.015"}
-                  stroke={g.color}
+                  stroke={g().color}
                   stroke-opacity={enabled() ? "0.35" : "0.12"}
                   stroke-dasharray="3 3"
                 />
                 <text
-                  x={c.x}
-                  y={c.y - c.r + 12}
+                  x={cluster().x}
+                  y={cluster().y - cluster().r + 12}
                   text-anchor="middle"
                   class="cluster-label"
-                  fill={g.color}
+                  fill={g().color}
                 >
-                  {g.name}
+                  {g().name}
                 </text>
               </g>
             );
@@ -117,11 +172,21 @@ export function GraphCanvas() {
               const a = positions().get(e.fromPageId);
               const b = positions().get(e.toPageId);
               if (!a || !b) return null;
-              const hot = traversedEdgeKeys().has(`${e.fromPageId}->${e.toPageId}`);
+              const hot = traversedEdgeKeys().has(
+                `${e.fromPageId}->${e.toPageId}`,
+              );
               const enabled =
                 roam.isGraphEnabled(a.page.graphId) &&
                 roam.isGraphEnabled(b.page.graphId);
-              return { x1: a.x, y1: a.y, x2: b.x, y2: b.y, hot, enabled, cross: e.crossGraph };
+              return {
+                x1: a.x,
+                y1: a.y,
+                x2: b.x,
+                y2: b.y,
+                hot,
+                enabled,
+                cross: e.crossGraph,
+              };
             });
 
             return (
@@ -190,9 +255,7 @@ export function GraphCanvas() {
 
                 <circle
                   r={isCurrent() ? 7.5 : 5.5}
-                  fill={
-                    visitedByAgent()?.color ?? GRAPH_COLOR[page().graphId]
-                  }
+                  fill={visitedByAgent()?.color ?? graphColorOf(page().graphId)}
                   stroke="var(--bg)"
                   stroke-width="1.5"
                 />

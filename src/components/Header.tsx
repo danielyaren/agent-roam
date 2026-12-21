@@ -28,10 +28,11 @@ export function Header() {
       <button
         type="button"
         class="logo-wrap"
-        title="Go to daily notes"
+        title="Go to first page"
         onClick={() => {
           roam.zoomBlock(null);
-          roam.openPage("p-daily-dec19");
+          const first = roam.allPages()[0];
+          if (first) roam.openPage(first.id);
         }}
       >
         <span class="logo-dot" />

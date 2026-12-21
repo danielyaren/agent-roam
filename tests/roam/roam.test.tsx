@@ -3,106 +3,186 @@ import { memoryHistory } from "@solidjs/router";
 import { render, screen } from "@solidjs/testing-library";
 import { createRoot, flush } from "solid-js";
 import { describe, expect, it } from "vitest";
-import { createRoamSeed } from "../../src/roam/seeds.ts";
 import { createRoamState, RoamProvider } from "../../src/roam/state.tsx";
 import { planGraphTraversal } from "../../src/roam/traversal.ts";
+import type { RoamBlock, RoamPage } from "../../src/roam/types.ts";
 import { createAppRouter } from "../../src/router.tsx";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-describe("Roam Research multi-graph agent mockup", () => {
-  it("traverses across mounted graphs and respects unmounted graph boundaries", () => {
-    const seed = createRoamSeed();
+function makeTestFixture(): {
+  pages: Record<string, RoamPage>;
+  blocks: Record<string, RoamBlock>;
+} {
+  return {
+    pages: {
+      "p-api": { id: "p-api", graphId: "api", title: "API Overview" },
+      "p-auth": { id: "p-auth", graphId: "api", title: "Auth Module" },
+      "p-infra": { id: "p-infra", graphId: "infra", title: "Redis Cache" },
+    },
+    blocks: {
+      "b-1": {
+        uid: "b-1",
+        pageId: "p-api",
+        graphId: "api",
+        parentUid: null,
+        order: 0,
+        text: "Verify [[Auth Module]] and [[Redis Cache]] #agent-task",
+      },
+      "b-2": {
+        uid: "b-2",
+        pageId: "p-auth",
+        graphId: "api",
+        parentUid: null,
+        order: 0,
+        text: "Uses rate limits from [[Redis Cache]]",
+      },
+      "b-3": {
+        uid: "b-3",
+        pageId: "p-infra",
+        graphId: "infra",
+        parentUid: null,
+        order: 0,
+        text: "Sliding window counter configuration.",
+      },
+    },
+  };
+}
 
-    // All 3 graphs mounted -> b-day-2 reaches infra-runbooks (Redis Rate Limiter)
+describe("Agent Roam multi-graph workspace", () => {
+  it("traverses across mounted graphs and respects unmounted graph boundaries", () => {
+    const fixture = makeTestFixture();
+
     const fullPlan = planGraphTraversal(
-      "b-day-2",
-      seed.pages,
-      seed.blocks,
-      new Set(["core-api", "web-client", "infra-runbooks"]),
+      "b-1",
+      fixture.pages,
+      fixture.blocks,
+      new Set(["api", "infra"]),
       2,
     );
-    expect(fullPlan.some((h) => h.graphId === "infra-runbooks")).toBe(true);
+    expect(fullPlan.some((h) => h.graphId === "infra")).toBe(true);
     expect(fullPlan.some((h) => h.via === "cross_graph")).toBe(true);
 
-    // Unmount infra-runbooks -> agent stays inside core-api + web-client
     const restrictedPlan = planGraphTraversal(
-      "b-day-2",
-      seed.pages,
-      seed.blocks,
-      new Set(["core-api", "web-client"]),
+      "b-1",
+      fixture.pages,
+      fixture.blocks,
+      new Set(["api"]),
       2,
     );
-    expect(restrictedPlan.some((h) => h.graphId === "infra-runbooks")).toBe(
-      false,
-    );
+    expect(restrictedPlan.some((h) => h.graphId === "infra")).toBe(false);
   });
 
-  it("dispatches concurrent agents from blocks and synthesizes child output blocks", async () => {
+  it("creates graphs, links repos, applies mapped graphs, and dispatches agents", async () => {
     const { artifact } = await captureArtifact(async () => {
       const { state, dispose } = createRoot((dispose) => ({
-        state: createRoamState({ stepDelayMs: 15 }),
+        state: createRoamState({ stepDelayMs: 15, persist: false }),
         dispose,
       }));
       flush();
 
-      const ag1 = state.dispatchAgent("b-day-2");
-      const ag2 = state.dispatchAgent("b-day-3");
+      // Starts empty with no sample data
+      expect(state.graphList().length).toBe(0);
+      expect(state.allPages().length).toBe(0);
+
+      const graphId = state.createGraph({
+        name: "agent-roam",
+        repo: {
+          name: "daniel/agent-roam",
+          localPath: "/Users/daniel/repos/agent-roam",
+          defaultBranch: "main",
+          access: "read-write",
+        },
+      });
       flush();
 
-      expect(ag1).not.toBeNull();
-      expect(ag2).not.toBeNull();
-      expect(state.agentList().length).toBe(2);
-
-      await sleep(220);
-      flush();
-
-      const run1 = state.agents[ag1!]!;
-      const run2 = state.agents[ag2!]!;
-      expect(run1.status).toBe("completed");
-      expect(run2.status).toBe("completed");
-      expect(run1.hops.length).toBeGreaterThan(2);
-      expect(run1.spawnedBlockUids.length).toBe(1);
-
-      const spawned = state.blocks[run1.spawnedBlockUids[0]!]!;
-      expect(spawned.parentUid).toBe("b-day-2");
-      expect(spawned.agentGenerated).toBe(true);
-
-      // Agent traversing core-api + infra-runbooks provisions worktrees for linked repos
-      const wtRepos = run1.worktrees.map((w) => w.repoName);
-      expect(wtRepos).toContain("acme/core-api");
-      expect(wtRepos).toContain("acme/auth-sdk");
-      expect(wtRepos).toContain("acme/terraform-edge");
-
-      // Linking a new repository to a mounted graph updates Active Repo Scope immediately
+      expect(graphId).toBe("agent-roam");
+      expect(state.graphList().some((g) => g.id === "agent-roam")).toBe(true);
+      expect(state.isGraphEnabled("agent-roam")).toBe(true);
       expect(
-        state.linkRepoToGraph("core-api", {
-          name: "acme/passkey-crypto",
+        state.mountedRepos().some((r) => r.name === "daniel/agent-roam"),
+      ).toBe(true);
+
+      // Linking, toggling, and unlinking an additional repo
+      expect(
+        state.linkRepoToGraph("agent-roam", {
+          name: "daniel/extra-lib",
           defaultBranch: "main",
           access: "read-only",
         }),
       ).toBe(true);
       flush();
-      expect(
-        state.mountedRepos().some((r) => r.name === "acme/passkey-crypto"),
-      ).toBe(true);
 
       const added = state
-        .reposForGraph("core-api")
-        .find((r) => r.name === "acme/passkey-crypto")!;
-      state.toggleRepoAccess("core-api", added.id);
+        .reposForGraph("agent-roam")
+        .find((r) => r.name === "daniel/extra-lib")!;
+      state.toggleRepoAccess("agent-roam", added.id);
       flush();
       expect(
         state
-          .reposForGraph("core-api")
+          .reposForGraph("agent-roam")
           .find((r) => r.id === added.id)?.access,
       ).toBe("read-write");
 
-      state.unlinkRepoFromGraph("core-api", added.id);
+      state.unlinkRepoFromGraph("agent-roam", added.id);
       flush();
       expect(
-        state.mountedRepos().some((r) => r.name === "acme/passkey-crypto"),
+        state.mountedRepos().some((r) => r.name === "daniel/extra-lib"),
       ).toBe(false);
+
+      // Applying an agent-mapped graph populates pages, blocks, and edges
+      const applied = state.applyMappedGraph(
+        "agent-roam",
+        {
+          summary: "Local SolidJS multi-graph outliner.",
+          pages: [
+            {
+              title: "agent-roam Overview",
+              blocks: [
+                {
+                  text: "Core state lives in [[Roam Store]] (`src/roam/state.tsx`).",
+                  children: [{ text: "Renders graph via [[Graph Canvas]]." }],
+                },
+              ],
+            },
+            {
+              title: "Roam Store",
+              blocks: [{ text: "Tracks graphs, pages, blocks, and agent runs." }],
+            },
+            {
+              title: "Graph Canvas",
+              blocks: [
+                { text: "SVG visualization referencing [[agent-roam Overview]]." },
+              ],
+            },
+          ],
+        },
+        { repoName: "daniel/agent-roam", cli: "agy" },
+      );
+      flush();
+
+      expect(applied.pagesCreated).toBe(3);
+      expect(applied.blocksCreated).toBe(5);
+      expect(state.activePageId()).toBe(applied.firstPageId);
+      expect(state.pageEdges().length).toBeGreaterThan(0);
+
+      // Dispatching a traversal agent from a mapped block completes and spawns output
+      const overviewBlocks = state.childBlocksOf(applied.firstPageId!, null);
+      const targetUid = overviewBlocks[1]!.uid;
+      const ag1 = state.dispatchAgent(targetUid);
+      flush();
+
+      expect(ag1).not.toBeNull();
+      await sleep(220);
+      flush();
+
+      const run1 = state.agents[ag1!]!;
+      expect(run1.status).toBe("completed");
+      expect(run1.hops.length).toBeGreaterThan(1);
+      expect(run1.spawnedBlockUids.length).toBe(1);
+      expect(run1.worktrees.map((w) => w.repoName)).toContain(
+        "daniel/agent-roam",
+      );
 
       dispose();
     });
@@ -110,12 +190,12 @@ describe("Roam Research multi-graph agent mockup", () => {
     expectNoDiagnostics(artifact);
   });
 
-  it("renders the Roam workspace at / with zero Solid 2.0 diagnostics", async () => {
+  it("renders the clean empty workspace at / with zero Solid 2.0 diagnostics", async () => {
     const { artifact } = await captureArtifact(() => {
       const history = memoryHistory("/");
       const Router = createAppRouter(history);
       render(() => (
-        <RoamProvider>
+        <RoamProvider persist={false}>
           <Router />
         </RoamProvider>
       ));
@@ -124,9 +204,8 @@ describe("Roam Research multi-graph agent mockup", () => {
       expect(history.get()).toBe("/");
       expect(screen.getByTestId("roam-view")).toBeInTheDocument();
       expect(screen.getByTestId("roam-graph-canvas")).toBeInTheDocument();
-      expect(
-        screen.getByRole("heading", { name: "Dec 19, 2026" }),
-      ).toBeInTheDocument();
+      expect(screen.getByTestId("empty-workspace")).toBeInTheDocument();
+      expect(screen.getByTestId("new-graph-btn")).toBeInTheDocument();
     });
 
     expectNoDiagnostics(artifact);
